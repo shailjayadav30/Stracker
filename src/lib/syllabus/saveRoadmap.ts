@@ -1,6 +1,6 @@
 import prisma from "../db.js";
 import { roadmapTree } from "../roadmapTree.js";
-import type { DocumentType } from "../../generated/prisma/client.js";
+import type { DocumentType, Prisma } from "../../generated/prisma/client.js";
 
 type RoadmapContent = {
   name: string;
@@ -21,9 +21,14 @@ type RoadmapMeta = {
   uploadId?: string | null;
 };
 
-// Save an extracted roadmap; position keeps the syllabus order from the AI output
-export function saveRoadmap(content: RoadmapContent, meta: RoadmapMeta) {
-  return prisma.roadmap.create({
+// Save an extracted roadmap; position keeps the syllabus order from the AI output.
+// Pass a transaction client as `db` to save it together with other changes.
+export function saveRoadmap(
+  content: RoadmapContent,
+  meta: RoadmapMeta,
+  db: Pick<Prisma.TransactionClient, "roadmap"> = prisma,
+) {
+  return db.roadmap.create({
     data: {
       name: content.name,
       userId: meta.userId,

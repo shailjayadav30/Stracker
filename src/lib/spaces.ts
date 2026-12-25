@@ -1,5 +1,6 @@
 import prisma from "./db.js";
 import AppError from "./error/appError.js";
+import { subjectKey } from "./syllabus/targets.js";
 
 // Space for roadmaps created without one (the legacy single-PDF upload)
 export const DEFAULT_SPACE_NAME = "My roadmaps";
@@ -30,12 +31,7 @@ export async function getDefaultSpaceId(userId: string) {
   return created.id;
 }
 
-// Generated roadmaps keep the subject's name and group, so a subject is "created" in a
-// space when one of its roadmaps has both (two subjects can share a name, e.g.
-// "General Studies" in Paper I and Paper II)
-const subjectKey = (name: string, group: string | null) =>
-  `${name}\u0000${group ?? ""}`;
-
+// A subject is "created" in a space when one of its roadmaps has the same name and group
 export async function roadmapIdsBySubject(spaceId: string) {
   const roadmaps = await prisma.roadmap.findMany({
     where: { spaceId },

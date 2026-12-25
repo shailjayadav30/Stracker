@@ -3,17 +3,16 @@ import prisma from "../db.js";
 import AppError from "../error/appError.js";
 import { generateStructuredResponse } from "../llmRetry.js";
 import { mapWithConcurrency } from "../mapWithConcurrency.js";
-import { buildExtractPrompt, type ExtractTarget } from "../prompt/extractPrompt.js";
+import { buildExtractPrompt } from "../prompt/extractPrompt.js";
 import type { GeminiFileRef } from "../geminiFiles.js";
 import { saveRoadmap } from "./saveRoadmap.js";
 import { getGeminiFileForUpload } from "./uploadFile.js";
-import { StoredSubjectsSchema } from "./analyze.js";
+import { StoredSubjectsSchema } from "./subjects.js";
+import { resolveTargets, type Target } from "./targets.js";
 import { consumeGenerationQuota } from "../../middleware/rateLimit.js";
 import { AI_MODELS, GENERATE_LIMITS, PROMPT_VERSION } from "../../config/syllabus.js";
 import { RoadmapSchemaV2 } from "../../validationSchema/roadmapSchema.js";
 import type { GenerateBody } from "../../validationSchema/requestSchemas.js";
-
-type Target = ExtractTarget & { index: number | null };
 
 type GenerateInput = {
   userId: string;
@@ -23,7 +22,7 @@ type GenerateInput = {
 };
 
 // Extract one subject; retry once without the page hint in case pass 1's range was wrong
-async function extractSubject(target: Target, file: GeminiFileRef) {
+export async function extractSubject(target: Target, file: GeminiFileRef) {
   const options = { file, model: AI_MODELS.extract };
   let data = await generateStructuredResponse(
     buildExtractPrompt(target),
@@ -40,7 +39,9 @@ async function extractSubject(target: Target, file: GeminiFileRef) {
   return data;
 }
 
-// Pass 2: turn the chosen subjects of an analyzed upload into roadmaps (one per subject)
+// Pass 2, all inside one request: turn the chosen subjects of an analyzed upload into
+// roadmaps (one per subject). Kept for app versions from before background jobs
+// (generationJobs.ts), which run each subject in the background instead.
 export async function generateRoadmaps({ userId, uploadId, body, res }: GenerateInput) {
   const upload = await prisma.syllabusUpload.findFirst({
     where: { id: uploadId, userId },
@@ -56,40 +57,7 @@ export async function generateRoadmaps({ userId, uploadId, body, res }: Generate
   }
   const { analysis } = upload;
   const subjects = StoredSubjectsSchema.parse(analysis.subjectsJson);
-
-  // Resolve what to extract: picked subjects from the analysis, or a custom one
-  let targets: Target[];
-  if ("subjectIndexes" in body) {
-    const indexes = [...new Set(body.subjectIndexes)];
-    targets = indexes.map((index) => {
-      const subject = subjects[index];
-      if (!subject) {
-        throw new AppError(`Subject ${index} does not exist in this upload`, 400);
-      }
-      return {
-        index,
-        name: subject.name,
-        group: subject.group,
-        pages: { start: subject.startPage, end: subject.endPage },
-      };
-    });
-  } else {
-    const { name, startPage, endPage } = body.custom;
-    const clamp = (p: number) => Math.min(Math.max(p, 1), upload.pageCount);
-    const start = startPage === undefined ? null : clamp(startPage);
-    const end = endPage === undefined ? start : clamp(endPage);
-    targets = [
-      {
-        index: null,
-        name,
-        group: null,
-        pages:
-          start === null || end === null
-            ? null
-            : { start: Math.min(start, end), end: Math.max(start, end) },
-      },
-    ];
-  }
+  const targets = resolveTargets(subjects, body, upload.pageCount);
 
   // Before charging the quota: an unavailable upload (410) shouldn't use up generations
   const file = await getGeminiFileForUpload(upload);
