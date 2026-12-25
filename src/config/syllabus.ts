@@ -24,6 +24,8 @@ export const ANALYZE_LIMITS = {
 
 export const GENERATE_LIMITS = {
   maxSubjectsPerRequest: 10,
-  // Subjects extracted in parallel within one request
+  // Subjects extracted in parallel per user (one request, or the background queue)
   concurrency: 3,
+  // Times the queue re-delivers a task whose worker crashed or timed out
+  queueRetries: 3,
 } as const;

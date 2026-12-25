@@ -38,7 +38,29 @@ const envSchema = z.object({
       "Expected cloudinary://<api_key>:<api_secret>@<cloud_name>",
     )
     .optional(),
+  // Upstash QStash: runs roadmap generation in the background (one queued message per
+  // subject). Token + both signing keys from the QStash console, all three or none.
+  // QSTASH_DEV=true uses a local dev server instead (no keys needed). Without either,
+  // tasks run inside the API process, which only works on a long-running server.
+  QSTASH_TOKEN: z.string().min(1).optional(),
+  QSTASH_CURRENT_SIGNING_KEY: z.string().min(1).optional(),
+  QSTASH_NEXT_SIGNING_KEY: z.string().min(1).optional(),
+  QSTASH_URL: z.url().optional(),
+  QSTASH_DEV: z.stringbool().default(false),
 }).superRefine((env, ctx) => {
+  const qstash = [
+    "QSTASH_TOKEN",
+    "QSTASH_CURRENT_SIGNING_KEY",
+    "QSTASH_NEXT_SIGNING_KEY",
+  ] as const;
+  const missingQstash = qstash.filter((key) => !env[key]);
+  if (missingQstash.length > 0 && missingQstash.length < qstash.length) {
+    ctx.addIssue({
+      code: "custom",
+      message: `Set all QStash variables or none; missing: ${missingQstash.join(", ")}`,
+    });
+  }
+
   const s3 = [
     "S3_ENDPOINT",
     "S3_REGION",

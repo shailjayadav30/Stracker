@@ -23,9 +23,10 @@ model User {
   accounts      Account[]
   createdAt     DateTime         @default(now())
   updatedAt     DateTime         @updatedAt
-  studySessions StudySession[]
-  uploads       SyllabusUpload[]
-  spaces        Space[]
+  studySessions   StudySession[]
+  uploads         SyllabusUpload[]
+  spaces          Space[]
+  generationTasks GenerationTask[]
 
   @@map("user")
 }
@@ -96,10 +97,11 @@ model Roadmap {
   space         Space           @relation(fields: [spaceId], references: [id], onDelete: Cascade)
   promptVersion String?
   // The PDF this roadmap was generated from (to show it in the app)
-  uploadId      String?
-  upload        SyllabusUpload? @relation(fields: [uploadId], references: [id], onDelete: SetNull)
-  createdAt     DateTime        @default(now())
-  updatedAt     DateTime        @updatedAt
+  uploadId        String?
+  upload          SyllabusUpload?  @relation(fields: [uploadId], references: [id], onDelete: SetNull)
+  generationTasks GenerationTask[]
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
 
   @@index([userId])
   @@index([spaceId])
@@ -231,6 +233,7 @@ model SyllabusUpload {
   spaceId           String?
   space             Space?            @relation(fields: [spaceId], references: [id], onDelete: SetNull)
   roadmaps          Roadmap[]
+  generationTasks   GenerationTask[]
   createdAt         DateTime          @default(now())
 
   @@index([userId, createdAt])
@@ -261,11 +264,57 @@ model Space {
   id        String           @id @default(uuid())
   userId    String
   user      User             @relation(fields: [userId], references: [id], onDelete: Cascade)
-  name      String
-  roadmaps  Roadmap[]
-  uploads   SyllabusUpload[]
-  createdAt DateTime         @default(now())
-  updatedAt DateTime         @updatedAt
+  name            String
+  roadmaps        Roadmap[]
+  uploads         SyllabusUpload[]
+  generationTasks GenerationTask[]
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
 
   @@index([userId])
+}
+
+enum GenerationTaskStatus {
+  PENDING
+  RUNNING
+  SUCCEEDED
+  FAILED
+}
+
+// One subject being turned into a roadmap in the background (POST /syllabus/:uploadId/jobs).
+// A queue (QStash) calls the worker once per task; tasks started together share a jobId,
+// which the app polls for progress.
+model GenerationTask {
+  id           String               @id @default(uuid())
+  jobId        String
+  userId       String
+  user         User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+  uploadId     String
+  upload       SyllabusUpload       @relation(fields: [uploadId], references: [id], onDelete: Cascade)
+  spaceId      String
+  space        Space                @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+  // What to extract: the analysis subject index (null for a custom subject) and its page hint
+  subjectIndex Int?
+  name         String
+  group        String?
+  startPage    Int?
+  endPage      Int?
+  status       GenerationTaskStatus @default(PENDING)
+  // Worker runs so far (a crashed or timed-out run is retried by the queue)
+  attempts     Int                  @default(0)
+  // Set when a worker claims the task; also identifies that worker's run
+  startedAt    DateTime?
+  finishedAt   DateTime?
+  roadmapId    String?
+  roadmap      Roadmap?             @relation(fields: [roadmapId], references: [id], onDelete: SetNull)
+  warnings     String[]             @default([])
+  error        String?
+  createdAt    DateTime             @default(now())
+  updatedAt    DateTime             @updatedAt
+
+  @@index([jobId])
+  @@index([spaceId, status])
+  @@index([userId])
+  @@index([uploadId])
+  @@index([roadmapId])
 }
