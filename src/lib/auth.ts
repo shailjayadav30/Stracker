@@ -8,6 +8,8 @@ export const auth = betterAuth({
   plugins: [expo()],
   trustedOrigins: [
     "studyfrontend://",
+    // The website: browsers send its origin with every sign-in
+    ...env.ALLOWED_ORIGINS.split(",").map((origin) => origin.trim()),
     ...(env.ALLOW_EXPO_GO
       ? [
           "exp://", // Trust any host of the exp:// scheme
